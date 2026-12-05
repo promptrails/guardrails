@@ -83,10 +83,21 @@ func (s *Grounding) Scan(_ context.Context, _ string) *guardrails.Result {
 }
 
 func (s *Grounding) ScanOutput(ctx context.Context, input, output string) *guardrails.Result {
-	chunks := splitSentences(input)
 	sentences := splitSentences(output)
-	if len(chunks) == 0 || len(sentences) == 0 {
-		return &guardrails.Result{Passed: true, Scanner: s.Type()}
+	if len(sentences) == 0 {
+		return &guardrails.Result{Passed: true, Scanner: s.Type()} // nothing to ground
+	}
+	chunks := splitSentences(input)
+	if len(chunks) == 0 {
+		// The model produced claims with no context to support them: every
+		// sentence is unsupported.
+		return &guardrails.Result{
+			Passed:  false,
+			Scanner: s.Type(),
+			Message: fmt.Sprintf("%d sentence(s) have no grounding context", len(sentences)),
+			Matches: sentences,
+			Score:   1.0,
+		}
 	}
 
 	texts := append(append([]string{}, chunks...), sentences...)

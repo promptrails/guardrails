@@ -84,16 +84,21 @@ func (s *Scanner) ScanFromCached(resp *ScanResponse) *guardrails.Result {
 func (s *Scanner) evaluateResponse(resp *ScanResponse) *guardrails.Result {
 	for _, r := range resp.Results {
 		if strings.EqualFold(r.ScannerName, s.scannerName) {
+			// Carry the remote risk score through, so a guard-level threshold
+			// (WithScannerThreshold) can decide on it instead of this adapter's
+			// own pass/fail verdict.
 			if r.RiskScore >= s.threshold {
 				return &guardrails.Result{
 					Passed:  false,
 					Scanner: s.scannerType,
 					Message: fmt.Sprintf("%s detected (risk_score: %.2f, threshold: %.2f)", s.scannerName, r.RiskScore, s.threshold),
+					Score:   r.RiskScore,
 				}
 			}
 			return &guardrails.Result{
 				Passed:  true,
 				Scanner: s.scannerType,
+				Score:   r.RiskScore,
 			}
 		}
 	}

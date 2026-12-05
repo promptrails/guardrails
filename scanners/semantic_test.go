@@ -75,6 +75,19 @@ func TestSemanticErrorsOnWrongVectorCount(t *testing.T) {
 	}
 }
 
+func TestGroundingNoContextIsUnsupported(t *testing.T) {
+	s := NewGrounding(bagEmbedder{}, 0.5)
+	// Output with claims but no context to ground them: must fail, not pass.
+	r := s.ScanOutput(context.Background(), "", "The sky is green. Water is dry.")
+	if r.Passed || r.Score < 1.0 || len(r.Matches) != 2 {
+		t.Errorf("no-context answer should be fully unsupported, got %+v", r)
+	}
+	// Empty output with no context: nothing to ground, passes.
+	if e := s.ScanOutput(context.Background(), "", ""); !e.Passed {
+		t.Error("empty output should pass")
+	}
+}
+
 func TestGroundingFlagsUnsupportedSentences(t *testing.T) {
 	s := NewGrounding(bagEmbedder{}, 0.6)
 	ctx := context.Background()

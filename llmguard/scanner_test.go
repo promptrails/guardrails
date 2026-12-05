@@ -217,3 +217,20 @@ func TestScanner_ScanFromCached(t *testing.T) {
 		}
 	})
 }
+
+func TestEvaluateResponsePopulatesScore(t *testing.T) {
+	s := NewScanner(nil, "Toxicity", "toxicity", WithThreshold(0.5))
+
+	// Below the adapter's own threshold: passes, but the remote score must be
+	// carried so a guard-level threshold can still act on it.
+	pass := s.ScanFromCached(&ScanResponse{Results: []ScannerResult{{ScannerName: "Toxicity", RiskScore: 0.4}}})
+	if !pass.Passed || pass.Score != 0.4 {
+		t.Errorf("pass branch: passed=%v score=%.2f, want true/0.40", pass.Passed, pass.Score)
+	}
+
+	// Above threshold: fails and carries the score.
+	fail := s.ScanFromCached(&ScanResponse{Results: []ScannerResult{{ScannerName: "Toxicity", RiskScore: 0.9}}})
+	if fail.Passed || fail.Score != 0.9 {
+		t.Errorf("fail branch: passed=%v score=%.2f, want false/0.90", fail.Passed, fail.Score)
+	}
+}
