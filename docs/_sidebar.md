@@ -1,4 +1,5 @@
 - [Getting Started](getting-started.md)
 - [Scanners](scanners.md)
+- [Advanced](advanced.md)
 - [LLM Guard](llm-guard.md)
 - [Custom Scanners](custom-scanners.md)

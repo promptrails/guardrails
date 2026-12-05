@@ -43,6 +43,15 @@ go get github.com/promptrails/guardrails
 | **BanCode** | Code snippets (10 language patterns) | No |
 | **MaliciousURL** | Suspicious TLDs, IP hosts, phishing keywords | No |
 | **Sentiment** | Negative sentiment (lexicon-based) | No |
+| **Anonymize** | Reversible PII anonymization (vault-backed) | Yes |
+| **Relevance** | Output off-topic vs input (embedding) | No |
+| **Grounding** | Output not supported by context (embedding) | No |
+| **BanTopics** | Zero-shot banned topics (classifier) | No |
+| **LLMScanner** | Policy judged by an LLM (prompt injection, custom) | No |
+
+The last five from `Relevance` down are **semantic** scanners: they take a
+caller-supplied `Embedder`, `Classifier` or `Completer`, so the library stays
+dependency-free yet composes with any model (e.g. [LangRails](https://github.com/promptrails/langrails)).
 
 ## Actions
 
@@ -51,6 +60,47 @@ go get github.com/promptrails/guardrails
 | `ActionBlock` | Stop processing, mark as failed |
 | `ActionRedact` | Replace matches with labels, continue |
 | `ActionLog` | Record violation, continue unchanged |
+
+## Output guards
+
+`Scan` is an input guard. `ScanOutput` scans an LLM's output **against the input
+or retrieved context** that produced it, so relevance- and grounding-style
+checks can see what they are judging against:
+
+```go
+out := guardrails.New(
+    guardrails.WithScannerThreshold(scanners.NewRelevance(embedder, 0.4), guardrails.ActionBlock, 0.7),
+    guardrails.WithScanner(scanners.NewGrounding(embedder, 0.5), guardrails.ActionBlock),
+)
+result := out.ScanOutput(ctx, userQuestion, modelAnswer)
+```
+
+## Risk scores & thresholds
+
+Every `Result` carries a `Score` in `[0,1]`. `WithScannerThreshold` fires the
+action on the score instead of the scanner's own pass/fail verdict, so you can
+tune sensitivity (a plain failing scanner counts as `1.0`):
+
+```go
+guardrails.WithScannerThreshold(scanners.NewToxicity(), guardrails.ActionBlock, 0.8)
+```
+
+## Reversible anonymization (Vault)
+
+Swap sensitive values for placeholders before the model sees them, then restore
+them in the output — a one-way redactor cannot do this:
+
+```go
+vault := guardrails.NewVault()
+in := guardrails.New(guardrails.WithScanner(scanners.NewAnonymize(vault), guardrails.ActionRedact))
+
+clean := in.Scan(ctx, userInput)   // "[EMAIL_1]" instead of the address; vault populated
+answer := callLLM(clean.Content)   // the model never sees the real value
+final := vault.Restore(answer)     // placeholders swapped back
+```
+
+Bring a stronger detector (e.g. [piimask](https://github.com/promptrails/piimask))
+with `scanners.NewAnonymize(vault, scanners.WithDetector(d))`.
 
 ## LLM Guard Integration
 

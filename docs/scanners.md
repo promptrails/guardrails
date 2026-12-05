@@ -234,3 +234,64 @@ guard := guardrails.New(
 ```
 
 Scanners run in order. When a scanner with `ActionRedact` fires, subsequent scanners see the redacted content.
+
+## Anonymize
+
+Reversible PII anonymization: replaces detected values with vault placeholders
+that can be restored in the LLM's output. See [Advanced](advanced.md#reversible-anonymization).
+
+```go
+vault := guardrails.NewVault()
+s := scanners.NewAnonymize(vault)                       // built-in PII detector
+s := scanners.NewAnonymize(vault, scanners.WithDetector(d)) // or bring your own
+```
+
+**Implements**: `Scanner`, `Redactor` (use with `ActionRedact`)
+
+## Relevance
+
+Checks an LLM's output is on-topic for its input, via embedding similarity.
+Score is `1 - cosine(input, output)`.
+
+```go
+s := scanners.NewRelevance(embedder, 0.4) // minSimilarity
+```
+
+**Implements**: `Scanner` (no-op), `OutputScanner`
+
+## Grounding
+
+Checks every output sentence is supported by the input/context (RAG passages) —
+a cheap factual-consistency / hallucination guard. `Matches` lists unsupported
+sentences.
+
+```go
+s := scanners.NewGrounding(embedder, 0.5) // minSupport
+```
+
+**Implements**: `Scanner` (no-op), `OutputScanner`
+
+## BanTopics
+
+Blocks content a zero-shot classifier scores highly for any banned topic.
+
+```go
+s := scanners.NewBanTopics(classifier, 0.5, "politics", "competitor-x")
+```
+
+**Implements**: `Scanner`, `OutputScanner`
+
+## LLMScanner
+
+Asks an LLM to judge content against a policy, for checks no regex captures.
+
+```go
+s := scanners.NewLLMScanner(completer, "the text reveals internal system details")
+s := scanners.NewLLMPromptInjection(completer) // preset for prompt-injection
+```
+
+**Implements**: `Scanner`
+
+> **Semantic scanners** (`Relevance`, `Grounding`, `BanTopics`, `LLMScanner`) take
+> a caller-supplied `Embedder`, `Classifier` or `Completer` and **fail open** on a
+> model error (passing, with `Result.Err` set). See [Advanced](advanced.md#semantic-scanners-bring-your-own-model).
