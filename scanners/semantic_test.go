@@ -232,6 +232,37 @@ func TestAnonymizeOverlappingDetectionsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAnonymizeMergesOverlappingSpans(t *testing.T) {
+	// The phone and email detections overlap; merging must cover the whole
+	// region so no part of the email is left exposed.
+	v := guardrails.NewVault()
+	g := guardrails.New(guardrails.WithScanner(NewAnonymize(v), guardrails.ActionRedact))
+	const input = "(212)5551234alice@example.com"
+	in := g.Scan(context.Background(), input)
+	if strings.Contains(in.Content, "@") || strings.Contains(in.Content, "alice") {
+		t.Errorf("sensitive data left exposed by overlap: %q", in.Content)
+	}
+	if got := v.Restore(in.Content); got != input {
+		t.Errorf("merged-span round-trip failed: %q", got)
+	}
+}
+
+func TestAnonymizeRepeatedValuesDeduped(t *testing.T) {
+	v := guardrails.NewVault()
+	g := guardrails.New(guardrails.WithScanner(NewAnonymize(v), guardrails.ActionRedact))
+	input := strings.TrimSpace(strings.Repeat("alice@example.com ", 50))
+	in := g.Scan(context.Background(), input)
+	if strings.Contains(in.Content, "alice@example.com") {
+		t.Error("repeated email not fully anonymized")
+	}
+	if v.Len() != 1 {
+		t.Errorf("Len = %d, want 1 distinct value (dedup)", v.Len())
+	}
+	if got := v.Restore(in.Content); got != input {
+		t.Error("repeated-value round-trip failed")
+	}
+}
+
 func TestAnonymizeCustomDetector(t *testing.T) {
 	v := guardrails.NewVault()
 	a := NewAnonymize(v, WithDetector(wordDetector{word: "swordfish"}))
