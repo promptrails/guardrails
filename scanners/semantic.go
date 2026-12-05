@@ -41,7 +41,10 @@ func (s *Relevance) ScanOutput(ctx context.Context, input, output string) *guard
 		return &guardrails.Result{Passed: true, Scanner: s.Type()}
 	}
 	vecs, err := s.embedder.Embed(ctx, []string{input, output})
-	if err != nil || len(vecs) < 2 {
+	if err == nil && len(vecs) < 2 {
+		err = fmt.Errorf("embedder returned %d vectors, want 2", len(vecs))
+	}
+	if err != nil {
 		return failOpen(s.Type(), err, "relevance embedding failed")
 	}
 	sim := cosine(vecs[0], vecs[1])
@@ -88,7 +91,10 @@ func (s *Grounding) ScanOutput(ctx context.Context, input, output string) *guard
 
 	texts := append(append([]string{}, chunks...), sentences...)
 	vecs, err := s.embedder.Embed(ctx, texts)
-	if err != nil || len(vecs) != len(texts) {
+	if err == nil && len(vecs) != len(texts) {
+		err = fmt.Errorf("embedder returned %d vectors, want %d", len(vecs), len(texts))
+	}
+	if err != nil {
 		return failOpen(s.Type(), err, "grounding embedding failed")
 	}
 	chunkVecs := vecs[:len(chunks)]
@@ -213,15 +219,41 @@ func (s *LLMScanner) Scan(ctx context.Context, content string) *guardrails.Resul
 	if err != nil {
 		return failOpen(s.Type(), err, "llm classification failed")
 	}
-	if strings.Contains(strings.ToUpper(answer), "VIOLATION") {
+	switch llmVerdict(answer) {
+	case "VIOLATION":
 		return &guardrails.Result{
 			Passed:  false,
 			Scanner: s.Type(),
 			Message: "LLM judged the content a policy violation",
 			Score:   1.0,
 		}
+	case "OK":
+		return &guardrails.Result{Passed: true, Scanner: s.Type()}
+	default:
+		// The model did not follow the one-word protocol: treat it as a
+		// classification failure (fail open) rather than a safe verdict.
+		return failOpen(s.Type(),
+			fmt.Errorf("unrecognized verdict %q", strings.TrimSpace(answer)),
+			"llm returned an invalid verdict")
 	}
-	return &guardrails.Result{Passed: true, Scanner: s.Type()}
+}
+
+// llmVerdict extracts the first word of a completion as an uppercase letters-only
+// token, so "OK." yields "OK" and "NO VIOLATION" yields "NO" (unrecognized).
+func llmVerdict(answer string) string {
+	fields := strings.Fields(answer)
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' {
+			return r - 32
+		}
+		if r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return -1
+	}, fields[0])
 }
 
 // --- helpers ---------------------------------------------------------------

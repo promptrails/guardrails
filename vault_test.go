@@ -2,6 +2,7 @@ package guardrails
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ func TestVaultStablePlaceholders(t *testing.T) {
 	p2 := v.Placeholder("EMAIL", "c@d.com")
 	p1again := v.Placeholder("EMAIL", "a@b.com")
 
-	if p1 != "[EMAIL_1]" || p2 != "[EMAIL_2]" {
+	if !strings.HasPrefix(p1, "[EMAIL_1_") || !strings.HasPrefix(p2, "[EMAIL_2_") {
 		t.Errorf("placeholders = %q, %q", p1, p2)
 	}
 	if p1again != p1 {
@@ -34,6 +35,16 @@ func TestVaultRestoreLongestFirst(t *testing.T) {
 	text := "a " + p1 + " b " + p10 + " c"
 	if got := v.Restore(text); got != "a value1 b value10 c" {
 		t.Errorf("Restore = %q (p1=%s p10=%s)", got, p1, p10)
+	}
+}
+
+func TestVaultRestoreDoesNotReprocessOriginals(t *testing.T) {
+	v := NewVault()
+	pB := v.Placeholder("B", "another secret") // [B_1_nonce]
+	pA := v.Placeholder("A", "token "+pB)      // A's original literally contains pB
+	// Restoring A must yield its original verbatim, not recurse into pB.
+	if got := v.Restore(pA); got != "token "+pB {
+		t.Errorf("restore reprocessed the inserted original: %q", got)
 	}
 }
 

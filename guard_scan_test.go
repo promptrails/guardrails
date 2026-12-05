@@ -17,6 +17,32 @@ func (s scoreScanner) Scan(_ context.Context, _ string) *Result {
 	return &Result{Passed: s.passed, Score: s.score}
 }
 
+// redactStub is a Redactor whose verdict/score are fixed, for testing that
+// Guard.Redact honors thresholds.
+type redactStub struct {
+	passed bool
+	score  float64
+}
+
+func (redactStub) Type() ScannerType { return "redact_stub" }
+func (s redactStub) Scan(context.Context, string) *Result {
+	return &Result{Passed: s.passed, Score: s.score}
+}
+func (redactStub) Redact(context.Context, string) string { return "REDACTED" }
+
+func TestRedactHonorsThreshold(t *testing.T) {
+	// Passes its own verdict but scores 0.8; a 0.5 threshold must redact.
+	g := New(WithScannerThreshold(redactStub{passed: true, score: 0.8}, ActionRedact, 0.5))
+	if got := g.Redact(context.Background(), "secret"); got != "REDACTED" {
+		t.Errorf("Redact ignored threshold: %q", got)
+	}
+	// Below threshold: unchanged.
+	g2 := New(WithScannerThreshold(redactStub{passed: true, score: 0.2}, ActionRedact, 0.5))
+	if got := g2.Redact(context.Background(), "secret"); got != "secret" {
+		t.Errorf("Redact should leave sub-threshold content: %q", got)
+	}
+}
+
 func TestThresholdDecidesOnScore(t *testing.T) {
 	// The scanner itself "passes" (Passed: true) but reports a 0.8 risk score;
 	// a threshold of 0.5 must still fire the action.

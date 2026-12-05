@@ -44,6 +44,15 @@ type scannerEntry struct {
 	threshold *float64 // when set, violation is score >= threshold, not just !Passed
 }
 
+// violated reports whether a result counts as a violation for this entry: by the
+// risk score when a threshold is configured, otherwise by the pass/fail verdict.
+func (e scannerEntry) violated(r *Result) bool {
+	if e.threshold != nil {
+		return r.effectiveScore() >= *e.threshold
+	}
+	return !r.Passed
+}
+
 // Guard composes multiple scanners and runs them in sequence.
 type Guard struct {
 	entries []scannerEntry
@@ -122,10 +131,7 @@ func (g *Guard) run(ctx context.Context, input *string, content string) *CheckRe
 		}
 		result.Scanner = entry.scanner.Type()
 
-		violated := !result.Passed
-		if entry.threshold != nil {
-			violated = result.effectiveScore() >= *entry.threshold
-		}
+		violated := entry.violated(result)
 		// Record the effective verdict so Reason/Reasons reflect thresholding.
 		result.Passed = !violated
 
@@ -159,7 +165,7 @@ func (g *Guard) Redact(ctx context.Context, content string) string {
 	for _, entry := range g.entries {
 		if redactor, ok := entry.scanner.(Redactor); ok {
 			result := entry.scanner.Scan(ctx, current)
-			if !result.Passed {
+			if entry.violated(result) {
 				current = redactor.Redact(ctx, current)
 			}
 		}

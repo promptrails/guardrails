@@ -58,6 +58,23 @@ func TestRelevanceFailsOpenOnEmbedError(t *testing.T) {
 	}
 }
 
+// shortEmbedder returns the wrong number of vectors with a nil error.
+type shortEmbedder struct{}
+
+func (shortEmbedder) Embed(context.Context, []string) ([][]float32, error) {
+	return [][]float32{{1, 2, 3}}, nil
+}
+
+func TestSemanticErrorsOnWrongVectorCount(t *testing.T) {
+	ctx := context.Background()
+	if r := NewRelevance(shortEmbedder{}, 0.3).ScanOutput(ctx, "a", "b"); r.Err == nil {
+		t.Error("relevance: wrong vector count should set Err")
+	}
+	if r := NewGrounding(shortEmbedder{}, 0.5).ScanOutput(ctx, "one. two. three.", "claim one. claim two."); r.Err == nil {
+		t.Error("grounding: wrong vector count should set Err")
+	}
+}
+
 func TestGroundingFlagsUnsupportedSentences(t *testing.T) {
 	s := NewGrounding(bagEmbedder{}, 0.6)
 	ctx := context.Background()
@@ -123,24 +140,52 @@ func TestLLMScanner(t *testing.T) {
 	if r := errScan.Scan(ctx, "x"); !r.Passed || r.Err == nil {
 		t.Errorf("completer error should fail open with Err: %+v", r)
 	}
+	// "NO VIOLATION" does not follow the one-word protocol: fail open with Err,
+	// not a (false-positive) violation.
+	nov := NewLLMPromptInjection(fakeCompleter{reply: "NO VIOLATION"})
+	if r := nov.Scan(ctx, "x"); !r.Passed || r.Err == nil {
+		t.Errorf("'NO VIOLATION' should fail open with Err, got %+v", r)
+	}
+	// Punctuation around the token is tolerated.
+	okp := NewLLMPromptInjection(fakeCompleter{reply: "OK."})
+	if r := okp.Scan(ctx, "x"); !r.Passed || r.Err != nil {
+		t.Errorf("'OK.' should pass cleanly, got %+v", r)
+	}
+	// Empty completion is a classification failure, not a safe verdict.
+	empty := NewLLMPromptInjection(fakeCompleter{reply: ""})
+	if r := empty.Scan(ctx, "x"); r.Err == nil {
+		t.Errorf("empty completion should set Err, got %+v", r)
+	}
 }
 
 func TestAnonymizeVaultRoundTrip(t *testing.T) {
 	v := guardrails.NewVault()
 	g := guardrails.New(guardrails.WithScanner(NewAnonymize(v), guardrails.ActionRedact))
 
-	in := g.Scan(context.Background(), "email a@b.com or c@d.com for details")
+	const input = "email a@b.com or c@d.com for details"
+	in := g.Scan(context.Background(), input)
 	if strings.Contains(in.Content, "a@b.com") || strings.Contains(in.Content, "c@d.com") {
 		t.Errorf("emails not anonymized: %q", in.Content)
 	}
-	if !strings.Contains(in.Content, "[EMAIL_1]") || !strings.Contains(in.Content, "[EMAIL_2]") {
+	if !strings.Contains(in.Content, "[EMAIL_1_") || !strings.Contains(in.Content, "[EMAIL_2_") {
 		t.Errorf("placeholders missing: %q", in.Content)
 	}
 
-	// The LLM "replies" using the placeholders; Restore puts the originals back.
-	reply := "I will contact [EMAIL_1] and [EMAIL_2]."
-	if got := v.Restore(reply); got != "I will contact a@b.com and c@d.com." {
-		t.Errorf("restore = %q", got)
+	// Restoring the placeholders yields the original content back.
+	if got := v.Restore(in.Content); got != input {
+		t.Errorf("restore round-trip = %q", got)
+	}
+}
+
+func TestAnonymizePreservesLiteralPlaceholderInInput(t *testing.T) {
+	// Input already containing placeholder-looking text must survive the
+	// anonymize/restore round-trip untouched (the nonce prevents collision).
+	v := guardrails.NewVault()
+	g := guardrails.New(guardrails.WithScanner(NewAnonymize(v), guardrails.ActionRedact))
+	const input = "keep [EMAIL_1] and contact a@b.com"
+	in := g.Scan(context.Background(), input)
+	if got := v.Restore(in.Content); got != input {
+		t.Errorf("literal placeholder corrupted: %q", got)
 	}
 }
 
@@ -160,7 +205,7 @@ func TestAnonymizeCustomDetector(t *testing.T) {
 	v := guardrails.NewVault()
 	a := NewAnonymize(v, WithDetector(wordDetector{word: "swordfish"}))
 	out := a.Redact(context.Background(), "the password is swordfish")
-	if !strings.Contains(out, "[TOKEN_1]") || strings.Contains(out, "swordfish") {
+	if !strings.Contains(out, "[TOKEN_1_") || strings.Contains(out, "swordfish") {
 		t.Errorf("custom detector not used: %q", out)
 	}
 }
