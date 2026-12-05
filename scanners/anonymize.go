@@ -66,23 +66,52 @@ func (a *Anonymize) Scan(ctx context.Context, content string) *guardrails.Result
 	}
 }
 
-// Redact replaces each detected value with a vault placeholder. Longer values
-// are replaced first so one value that contains another is not corrupted.
+// Redact replaces each detected value with a vault placeholder. Substitutions
+// are computed as spans over the ORIGINAL content and applied in a single pass,
+// so a value that happens to occur inside an already-inserted placeholder is
+// never matched (which would corrupt the placeholder and break restoration).
+// Overlapping spans are resolved leftmost-first, then longest-first.
 func (a *Anonymize) Redact(ctx context.Context, content string) string {
 	entities := a.detector.Detect(ctx, content)
-	sort.SliceStable(entities, func(i, j int) bool {
-		return len(entities[i].Value) > len(entities[j].Value)
-	})
-	seen := map[string]bool{}
+
+	type span struct {
+		start, end int
+		typ, val   string
+	}
+	var spans []span
 	for _, e := range entities {
-		if e.Value == "" || seen[e.Value] {
+		if e.Value == "" {
 			continue
 		}
-		seen[e.Value] = true
-		placeholder := a.vault.Placeholder(e.Type, e.Value)
-		content = strings.ReplaceAll(content, e.Value, placeholder)
+		for from := 0; ; {
+			i := strings.Index(content[from:], e.Value)
+			if i < 0 {
+				break
+			}
+			i += from
+			spans = append(spans, span{i, i + len(e.Value), e.Type, e.Value})
+			from = i + len(e.Value)
+		}
 	}
-	return content
+	sort.SliceStable(spans, func(i, j int) bool {
+		if spans[i].start != spans[j].start {
+			return spans[i].start < spans[j].start
+		}
+		return spans[i].end > spans[j].end
+	})
+
+	var b strings.Builder
+	last := 0
+	for _, s := range spans {
+		if s.start < last {
+			continue // overlaps a span we already took
+		}
+		b.WriteString(content[last:s.start])
+		b.WriteString(a.vault.Placeholder(s.typ, s.val))
+		last = s.end
+	}
+	b.WriteString(content[last:])
+	return b.String()
 }
 
 // piiDetector finds PII values (not just their presence) using the same regexes

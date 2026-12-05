@@ -201,6 +201,37 @@ func (d wordDetector) Detect(_ context.Context, content string) []guardrails.Ent
 	return out
 }
 
+// twoWordDetector flags two words, where one ("EMAIL") also appears inside the
+// placeholder generated for the other — the overlap that must not corrupt the
+// round-trip.
+type twoWordDetector struct{ a, b string }
+
+func (d twoWordDetector) Detect(_ context.Context, content string) []guardrails.Entity {
+	var out []guardrails.Entity
+	if strings.Contains(content, d.a) {
+		out = append(out, guardrails.Entity{Type: "EMAIL", Value: d.a})
+	}
+	if strings.Contains(content, d.b) {
+		out = append(out, guardrails.Entity{Type: "TOKEN", Value: d.b})
+	}
+	return out
+}
+
+func TestAnonymizeOverlappingDetectionsRoundTrip(t *testing.T) {
+	v := guardrails.NewVault()
+	g := guardrails.New(guardrails.WithScanner(
+		NewAnonymize(v, WithDetector(twoWordDetector{a: "alice@example.com", b: "EMAIL"})),
+		guardrails.ActionRedact))
+	const input = "the EMAIL field holds alice@example.com here"
+	in := g.Scan(context.Background(), input)
+	if strings.Contains(in.Content, "alice@example.com") {
+		t.Errorf("email not anonymized: %q", in.Content)
+	}
+	if got := v.Restore(in.Content); got != input {
+		t.Errorf("round-trip corrupted by overlapping detections: %q", got)
+	}
+}
+
 func TestAnonymizeCustomDetector(t *testing.T) {
 	v := guardrails.NewVault()
 	a := NewAnonymize(v, WithDetector(wordDetector{word: "swordfish"}))
