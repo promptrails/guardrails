@@ -1,6 +1,9 @@
 package guardrails
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // CheckResult is the combined result of running all scanners.
 type CheckResult struct {
@@ -132,6 +135,13 @@ func (g *Guard) run(ctx context.Context, input *string, content string) *CheckRe
 		result.Scanner = entry.scanner.Type()
 
 		violated := entry.violated(result)
+		// A threshold can promote a passing result (empty message) to a
+		// violation; give it a reason so a blocked or logged request stays
+		// diagnosable.
+		if violated && result.Message == "" && entry.threshold != nil {
+			result.Message = fmt.Sprintf("%s score %.2f met threshold %.2f",
+				result.Scanner, result.effectiveScore(), *entry.threshold)
+		}
 		// Record the effective verdict so Reason/Reasons reflect thresholding.
 		result.Passed = !violated
 

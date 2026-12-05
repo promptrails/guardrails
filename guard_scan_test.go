@@ -58,6 +58,19 @@ func TestThresholdDecidesOnScore(t *testing.T) {
 	}
 }
 
+func TestThresholdViolationHasReason(t *testing.T) {
+	// The scanner passes its own verdict with no message, but a lower guard
+	// threshold promotes it to a violation — which must carry an explanation.
+	g := New(WithScannerThreshold(scoreScanner{passed: true, score: 0.4}, ActionBlock, 0.3))
+	r := g.Scan(context.Background(), "x")
+	if r.Passed {
+		t.Fatal("0.4 >= 0.3 should block")
+	}
+	if r.Reason() == "" {
+		t.Error("a threshold-induced violation should have a reason")
+	}
+}
+
 func TestThresholdUsesEffectiveScoreForPlainScanners(t *testing.T) {
 	// A plain failing scanner (no score) counts as 1.0, so any threshold <= 1 fires.
 	g := New(WithScannerThreshold(scoreScanner{passed: false, score: 0}, ActionBlock, 0.9))

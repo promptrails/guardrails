@@ -276,6 +276,37 @@ func TestAnonymizeRepeatedValuesDeduped(t *testing.T) {
 	}
 }
 
+// overlapDetector reports the same value at every overlapping position.
+type overlapDetector struct{ word string }
+
+func (d overlapDetector) Detect(_ context.Context, content string) []guardrails.Entity {
+	var out []guardrails.Entity
+	for from := 0; ; {
+		i := strings.Index(content[from:], d.word)
+		if i < 0 {
+			break
+		}
+		out = append(out, guardrails.Entity{Type: "TOKEN", Value: d.word})
+		from = from + i + 1
+	}
+	return out
+}
+
+func TestAnonymizeOverlappingOccurrencesCovered(t *testing.T) {
+	v := guardrails.NewVault()
+	a := NewAnonymize(v, WithDetector(overlapDetector{word: "xyxyx"}))
+	// "xyxyxyx" has "xyxyx" at offsets 0 and 2 (overlapping); the whole run must
+	// be covered. The placeholder ([TOKEN_N_<hex>]) never contains x/y, so any
+	// leftover sensitive byte would show up as an 'x'.
+	out := a.Redact(context.Background(), "xyxyxyx")
+	if strings.ContainsRune(out, 'x') {
+		t.Errorf("overlapping span left bytes exposed: %q", out)
+	}
+	if got := v.Restore(out); got != "xyxyxyx" {
+		t.Errorf("round-trip failed: %q", got)
+	}
+}
+
 func TestAnonymizeCustomDetector(t *testing.T) {
 	v := guardrails.NewVault()
 	a := NewAnonymize(v, WithDetector(wordDetector{word: "swordfish"}))

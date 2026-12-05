@@ -99,7 +99,7 @@ func (a *Anonymize) Redact(ctx context.Context, content string) string {
 			}
 			i += from
 			spans = append(spans, span{i, i + len(v)})
-			from = i + len(v)
+			from = i + 1 // advance by one so overlapping occurrences are also found and merged
 		}
 	}
 	if len(spans) == 0 {
