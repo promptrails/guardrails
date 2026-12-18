@@ -363,3 +363,23 @@ func searchString(s, substr string) bool {
 	}
 	return false
 }
+
+func TestSecretsAWSSecretNeedsItsName(t *testing.T) {
+	s := NewSecrets()
+	for _, clean := range []string{
+		"Open it at /vessel/visits/2qQ8mJ3w9ZkLr7XbT1pVf6dNsYcHgE0aUo",
+		"sha1 da39a3ee5e6b4b0d3255bfef95601890afd80709 matches",
+	} {
+		if r := s.Scan(context.Background(), clean); !r.Passed {
+			t.Errorf("%q flagged as a secret: %v", clean, r)
+		}
+	}
+	for _, secret := range []string{
+		"aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		`AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"`,
+	} {
+		if r := s.Scan(context.Background(), secret); r.Passed {
+			t.Errorf("%q not flagged", secret)
+		}
+	}
+}

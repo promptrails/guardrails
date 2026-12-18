@@ -11,8 +11,10 @@ import (
 
 // Secret patterns for common API keys and credentials.
 var secretPatterns = map[string]*regexp.Regexp{
-	"aws_access_key":    regexp.MustCompile(`(?i)AKIA[0-9A-Z]{16}`),
-	"aws_secret_key":    regexp.MustCompile(`(?i)[a-zA-Z0-9/+=]{40}`),
+	"aws_access_key": regexp.MustCompile(`(?i)AKIA[0-9A-Z]{16}`),
+	// A bare 40-character run also matches paths and ids (/vessel/visits/<ksuid>,
+	// hashes): the secret key counts only next to its name.
+	"aws_secret_key":    regexp.MustCompile(`(?i)aws.{0,20}?(secret|sk).{0,20}?['"]?\s*[:=]\s*['"]?[a-zA-Z0-9/+=]{40}\b`),
 	"github_token":      regexp.MustCompile(`(?i)gh[pousr]_[A-Za-z0-9_]{36,}`),
 	"openai_key":        regexp.MustCompile(`sk-[a-zA-Z0-9]{32,}`),
 	"anthropic_key":     regexp.MustCompile(`sk-ant-[a-zA-Z0-9\-]{32,}`),
